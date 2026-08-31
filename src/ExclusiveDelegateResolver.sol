@@ -253,7 +253,13 @@ contract ExclusiveDelegateResolver {
             mstore(m, 0x6352211e00000000000000000000000000000000000000000000000000000000)
             mstore(add(m, 0x04), tokenId)
             let success := staticcall(gas(), contractAddress, m, 0x24, m, 0x20)
-            if iszero(success) {
+            // The return buffer intentionally aliases the call buffer to save memory, so a callee
+            // that returns no data leaves `m` holding the calldata we just wrote (the `ownerOf`
+            // selector followed by `tokenId`). `staticcall` still reports success in that case for
+            // an EOA or for a contract without an `ownerOf` implementation, so without this size
+            // check `mload(m)` would surface a tokenId-derived value as the owner, letting a caller
+            // choose the returned address. Require a full 32-byte word before trusting the result.
+            if iszero(and(success, gt(returndatasize(), 0x1f))) {
                 mstore(0x00, 0x3204506f) // CallFailed()
                 revert(0x1c, 0x04)
             }
